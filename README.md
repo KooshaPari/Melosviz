@@ -1,0 +1,38 @@
+# MelosViz
+
+<p align="center">
+  <a href="assets/brand/icon.svg"><img src="assets/brand/icon.svg" alt="MelosViz" width="160" height="160"></a>
+</p>
+<p align="center"><em>Music visualization studio — analyze audio, render 3D scenes, perform live with your tracks.</em></p>
+<p align="center"><sub>MelosViz (warm spectrum) palette · <a href="docs/assets/identity/">visual identity demo</a></sub></p>
+
+---
+
+> Music visualization studio — analyze audio, render 3D scenes, perform live with your tracks.
+
+## Features
+- **BPM + key detection**: librosa-powered with beat-time sync
+- **3D R3F renderer**: React Three Fiber with BeatPulse torus animation
+- **WaveSurfer.js**: waveform display with playback cursor sync
+- **Preset editor**: Radix Dialog + Sliders (energy, tempo, saturation, brightness)
+- **Playlist/queue**: @dnd-kit drag-to-reorder, multi-file, auto-advance
+- **Keyboard shortcuts**: Space, ←/→, ?, p, f
+- **Mobile responsive**: collapsible playlist bottom drawer
+- **Loading skeletons**: shimmer animation for scene/waveform/analysis
+- **PWA**: installable with theme-color and manifest
+
+## Quick Start
+```
+# Backend
+cd backend && pip install -r requirements.txt
+uvicorn src.melosviz.bridge.server:app --port 5000
+
+# Frontend
+cd web && bun install && bun run dev
+```
+
+## Deploy to Vercel
+```
+cd web && npx vercel deploy --prod
+```
+See [VERCEL_DEPLOY.md](docs/guides/quick-start/VERCEL_DEPLOY.md) for full guide.
