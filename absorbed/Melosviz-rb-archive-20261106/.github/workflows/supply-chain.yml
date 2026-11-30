@@ -1,0 +1,187 @@
+name: Supply-chain — audit + SBOM
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "17 7 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  python-audit:
+    name: pip-audit (backend)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install package + pip-audit
+        working-directory: backend
+        run: |
+          pip install -e ".[bridge,analysis]"
+          pip install pip-audit
+      - name: Run pip-audit
+        working-directory: backend
+        # Fail on known vulnerable deps in the installed environment.
+        run: python -m pip_audit --progress-spinner off
+
+  rust-audit:
+    name: cargo-audit
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+        with:
+          toolchain: stable
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Run cargo audit
+        # Hard-fail: local `cargo audit` is clean (exit 0; unmaintained warnings
+        # only). pip-audit remains hard-fail for Python.
+        run: cargo audit
+
+  cargo-deny:
+    name: cargo-deny (licenses)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25
+        with:
+          command: check licenses bans sources
+          arguments: --all-features
+
+  reserved-names:
+    name: Reserved-name / dep-confusion
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - name: Check reserved names + private registries
+        run: python scripts/check_reserved_names.py
+
+  lock-verify:
+    name: Frozen lock verify (uv + cargo)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+        with:
+          enable-cache: true
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+        with:
+          toolchain: stable
+      - name: uv lock --check
+        working-directory: backend
+        run: uv lock --check
+      - name: cargo metadata --locked
+        run: cargo metadata --locked --format-version 1 >/dev/null
+
+  repro-smoke:
+    name: SOURCE_DATE_EPOCH repro smoke (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+        with:
+          toolchain: stable
+      - name: Repro smoke (archive + melosviz-mir double-build)
+        run: |
+          chmod +x scripts/check_repro_smoke.sh
+          ./scripts/check_repro_smoke.sh
+
+  sdk-pack-smoke:
+    name: SDK pack + tarball install smoke
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - name: SDK pack smoke (@melosviz/* publishable shape)
+        run: |
+          sed -i 's/\r$//' scripts/check_sdk_pack_smoke.sh
+          chmod +x scripts/check_sdk_pack_smoke.sh
+          ./scripts/check_sdk_pack_smoke.sh
+
+  hermetic-smoke:
+    name: Hermetic / offline build smoke (Linux)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+        with:
+          enable-cache: true
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+        with:
+          toolchain: stable
+      - name: Hermetic Rust smoke (fetch once + offline melosviz-mir check)
+        run: |
+          sed -i 's/\r$//' scripts/check_hermetic_smoke.sh
+          chmod +x scripts/check_hermetic_smoke.sh
+          bash scripts/check_hermetic_smoke.sh
+      - name: Hermetic Python smoke (wheelhouse prefetch + offline import)
+        run: |
+          sed -i 's/\r$//' scripts/check_hermetic_python_smoke.sh
+          chmod +x scripts/check_hermetic_python_smoke.sh
+          bash scripts/check_hermetic_python_smoke.sh
+
+  portability-smoke:
+    name: Core portability without FFmpeg/Blender
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - name: Portability smoke (core import + graceful host-tool absence)
+        run: python scripts/check_portability_smoke.py
+
+  sbom:
+    name: CycloneDX SBOM (python + cargo)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+        with:
+          toolchain: stable
+      - name: Generate Python CycloneDX SBOM
+        working-directory: backend
+        run: |
+          pip install 'cyclonedx-bom>=4.0'
+          pip install -e .
+          cyclonedx-py environment -o ../sbom-python.cdx.json
+      - name: Generate Cargo CycloneDX SBOM
+        run: |
+          cargo install cargo-cyclonedx --locked
+          cargo cyclonedx -f json --all
+          # cargo-cyclonedx writes per-crate files; collect into one artifact dir
+          mkdir -p sbom-out
+          cp sbom-python.cdx.json sbom-out/ 2>/dev/null || true
+          find . -maxdepth 3 -name '*.cdx.json' -o -name 'bom.xml' -o -name '*cyclonedx*' | head -20
+          cp -v crates/*/melosviz*.cdx.json sbom-out/ 2>/dev/null || true
+          cp -v *.cdx.json sbom-out/ 2>/dev/null || true
+          ls -la sbom-out || ls -la
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: melosviz-sbom
+          path: |
+            sbom-python.cdx.json
+            sbom-out/
+            **/*.cdx.json
+          if-no-files-found: warn
+          retention-days: 30
